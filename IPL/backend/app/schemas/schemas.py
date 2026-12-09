@@ -33,8 +33,11 @@ class MatchResponse(MatchBase):
 class PredictionRequest(BaseModel):
     team1: str = Field(..., description="First team name")
     team2: str = Field(..., description="Second team name")
-    venue: Optional[str] = None
+    venue: Optional[str] = "Wankhede Stadium"
     season: Optional[int] = None
+    toss_winner: Optional[str] = None
+    toss_decision: Optional[str] = "bat"
+
 
 class PredictionResponse(BaseModel):
     match_id: str
@@ -45,6 +48,7 @@ class PredictionResponse(BaseModel):
     factors: List[str]
     model_used: str
     timestamp: str
+
 
 class MatchWinnerPredictionRequest(BaseModel):
     team1: str = Field(..., description="First team name")
@@ -63,10 +67,21 @@ class MatchWinnerPredictionRequest(BaseModel):
 
 class ScorePredictionRequest(BaseModel):
     current_runs: int = Field(..., ge=0, description="Current runs scored")
-    current_wickets: int = Field(..., ge=0, le=10, description="Wickets lost")
-    overs_completed: float = Field(..., ge=0, le=20, description="Overs bowled")
-    runs_last_6_balls: int = Field(default=0, description="Runs in last 6 balls")
-    target: Optional[int] = None
+    current_wickets: int = Field(default=0, ge=0, le=10, description="Wickets lost")
+    over: Optional[float] = Field(default=None, ge=0, le=20, description="Current over")
+    overs_completed: Optional[float] = Field(default=None, ge=0, le=20, description="Overs bowled")
+    runs_last_12: Optional[int] = Field(default=None, ge=0, description="Runs in last 12 balls")
+    runs_last_6_balls: Optional[int] = Field(default=None, ge=0, description="Runs in last 6 balls")
+    venue: Optional[str] = Field(default="Wankhede Stadium", description="Match venue")
+    innings: int = Field(default=1, ge=1, le=2, description="Innings number (1 or 2)")
+    target: Optional[int] = Field(default=None, ge=1, description="Target runs for 2nd innings chase")
+
+
+class AIAnalystRequest(BaseModel):
+    question: str = Field(..., min_length=1, description="Tactical cricket question")
+    team1: Optional[str] = None
+    team2: Optional[str] = None
+    venue: Optional[str] = None
 
 
 class PlayerStatsPredictionRequest(BaseModel):
@@ -82,6 +97,8 @@ class TomorrowMatchPredictionRequest(BaseModel):
     teamB: str = Field(..., min_length=1, description="Second team name or code")
     matchDate: str = Field(..., description="Match date in YYYY-MM-DD format")
     stadium: str = Field(..., min_length=1, description="Stadium name")
+    toss_winner: Optional[str] = None
+    toss_decision: Optional[str] = "bat"
 
     @validator("teamB")
     def validate_different_teams(cls, v, values):

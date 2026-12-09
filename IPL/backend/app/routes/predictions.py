@@ -1,166 +1,203 @@
-from fastapi import APIRouter, HTTPException
-from typing import List, Dict, Any
+"""Prediction, metadata, and live simulation API routes backed by IPLAIEngine."""
+
 from datetime import datetime
-from app.schemas.schemas import PredictionRequest, ScorePredictionRequest, PlayerStatsPredictionRequest
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, HTTPException
+import requests
+import zipfile
+
 from app.logger import logger
-from app.ml.model_manager import ModelManager
-import numpy as np
+from app.ml.ai_engine import get_ai_engine
+from app.ml.data_sync import sync_latest_cricsheet_data
+from app.schemas.schemas import (
+    PlayerStatsPredictionRequest,
+    PredictionRequest,
+    ScorePredictionRequest,
+)
 
 router = APIRouter()
 
-# Initialize ModelManager
-# In a real production app, this should be initialized on startup using FastAPI lifespan events
-model_manager = ModelManager()
-models_loaded = model_manager.load_all_models()
-if models_loaded:
-    model_manager.load_scalers()
+# In-memory recent prediction log for current server session
+prediction_history: List[Dict[str, Any]] = []
 
-# Keep a simple history to satisfy GET endpoints
-prediction_history = []
+
+@router.get("/metadata", response_model=Dict[str, Any])
+async def get_metadata() -> Dict[str, Any]:
+    """Return real dataset counts, teams, venues, and model evaluation metrics."""
+    engine = get_ai_engine()
+    return engine.get_metadata()
+
+
+@router.post("/sync-data", response_model=Dict[str, Any])
+async def sync_data() -> Dict[str, Any]:
+    """Download latest Cricsheet IPL CSV2 archive and refresh ipl_knowledge_base.json."""
+    try:
+        return sync_latest_cricsheet_data()
+    except requests.Timeout as exc:
+        logger.error(f"Cricsheet sync timed out: {exc}")
+        raise HTTPException(
+            status_code=504,
+            detail="Cricsheet download timed out. Please try again in a moment.",
+        ) from exc
+    except requests.RequestException as exc:
+        logger.error(f"Cricsheet network error: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to download latest IPL data from Cricsheet: {exc}",
+        ) from exc
+    except (zipfile.BadZipFile, ValueError) as exc:
+        logger.error(f"Cricsheet archive parsing error: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Downloaded Cricsheet archive was invalid or malformed: {exc}",
+        ) from exc
+
 
 @router.get("/predictions", response_model=List[Dict[str, Any]])
-async def get_predictions():
-    """Get all available match predictions"""
-    logger.info("Fetching all predictions")
+async def get_predictions() -> List[Dict[str, Any]]:
+    """Get all recent match predictions from the current session."""
     return prediction_history
 
+
 @router.get("/predictions/{match_id}", response_model=Dict[str, Any])
-async def get_prediction(match_id: str):
-    """Get prediction for a specific match"""
-    logger.info(f"Fetching prediction for match: {match_id}")
+async def get_prediction(match_id: str) -> Dict[str, Any]:
+    """Get a specific match prediction by match_id."""
     prediction = next((p for p in prediction_history if p.get("match_id") == match_id), None)
     if not prediction:
         raise HTTPException(status_code=404, detail="Prediction not found")
     return prediction
 
+
 @router.post("/predictions", response_model=Dict[str, Any])
-async def create_prediction(request: PredictionRequest):
-    """Create a new match winner prediction using ML models"""
-    logger.info(f"Creating prediction for teams: {request.team1} vs {request.team2}")
+async def create_prediction(request: PredictionRequest) -> Dict[str, Any]:
+    """Predict pre-match winner probabilities with XGBoost and SHAP explainability."""
+    logger.info(f"Pre-match prediction: {request.team1} vs {request.team2} @ {request.venue}")
+    engine = get_ai_engine()
 
-    match_data = {
-        "team1": request.team1,
-        "team2": request.team2,
-        "venue": request.venue or "Unknown",
-        "season": request.season or 2024,
-    }
+    result = engine.predict_prematch(
+        team1=request.team1,
+        team2=request.team2,
+        venue=request.venue,
+        toss_winner=request.toss_winner,
+        toss_decision=request.toss_decision or "bat",
+    )
 
-    # Use ModelManager for real prediction
-    result = model_manager.predict_match_winner(match_data)
+    t1 = result["team1"]
+    t2 = result["team2"]
+    match_id = f"{t1.lower().replace(' ', '-')}-vs-{t2.lower().replace(' ', '-')}"
 
-    # Format the result to match expected API response
-    prob1 = result.get("team1_win_probability", 0.5)
-    prob2 = result.get("team2_win_probability", 0.5)
-    winner = request.team1 if prob1 > prob2 else request.team2
-    
-    match_id = f"{request.team1.lower().replace(' ', '-')}-vs-{request.team2.lower().replace(' ', '-')}"
+    top_factors = [
+        f"{d['label']}: {d['description']}" for d in result["shap_drivers"][:5]
+    ]
 
     prediction = {
         "match_id": match_id,
         "team1": {
-            "name": request.team1,
-            "probability": round(prob1 * 100, 1),
-            "logo": "🏏"
+            "name": t1,
+            "probability": result["team1_win_pct"],
+            "win_probability": result["team1_win_probability"],
         },
         "team2": {
-            "name": request.team2,
-            "probability": round(prob2 * 100, 1),
-            "logo": "🏏"
+            "name": t2,
+            "probability": result["team2_win_pct"],
+            "win_probability": result["team2_win_probability"],
         },
-        "predicted_winner": winner,
-        "confidence": "High" if abs(prob1 - prob2) > 0.2 else "Medium",
-        "factors": result.get("factors", [
-            "Historical performance",
-            "Current form",
-            "Player statistics",
-            "Venue conditions"
-        ]),
-        "model_used": "ModelManager.match_winner",
+        "venue": result["venue"],
+        "predicted_winner": result["predicted_winner"],
+        "confidence": result["confidence_label"],
+        "confidence_score": result["confidence_score"],
+        "factors": top_factors,
+        "shap_drivers": result["shap_drivers"],
+        "context": result["context"],
+        "model_used": result["model_used"],
+        "model_metrics": result["model_metrics"],
         "timestamp": datetime.utcnow().isoformat() + "Z",
-        "raw_model_output": result
     }
-    
+
     prediction_history.append(prediction)
     return prediction
 
+
 @router.post("/score", response_model=Dict[str, Any])
-async def predict_score(request: ScorePredictionRequest):
-    """Predict final match score based on current state using ML models"""
-    logger.info(f"Predicting score for current state: {request.current_runs} runs, {request.current_wickets} wickets, {request.overs_completed} overs")
+async def predict_score(request: ScorePredictionRequest) -> Dict[str, Any]:
+    """Predict 1st-innings final score (GBR) or 2nd-innings chase win probability (XGBoost)."""
+    resolved_over = (
+        request.over
+        if request.over is not None
+        else (request.overs_completed if request.overs_completed is not None else 10.0)
+    )
+    resolved_runs_last_12 = (
+        request.runs_last_12
+        if request.runs_last_12 is not None
+        else (request.runs_last_6_balls * 2 if request.runs_last_6_balls is not None else 16)
+    )
+    resolved_innings = (
+        2
+        if (request.innings == 2 or (request.target is not None and request.target > 0))
+        else 1
+    )
 
-    # The ScorePredictor expects a numpy array
-    avg_rate = request.current_runs / request.overs_completed if request.overs_completed > 0 else 0
-    current_data = np.array([
-        request.current_runs, 
-        avg_rate, 
-        request.current_wickets, 
-        request.runs_last_6_balls, 
-        25  # Dummy additional feature (e.g., powerplay context)
-    ])
+    logger.info(
+        f"Score/Chase inference: innings={resolved_innings}, over={resolved_over}, "
+        f"runs={request.current_runs}/{request.current_wickets}, target={request.target}"
+    )
+    engine = get_ai_engine()
 
-    result = model_manager.predict_score(current_data)
-    
-    # Extract prediction or provide a fallback based on current runs
-    predicted_score = result.get("predicted_final_score", request.current_runs + int(avg_rate * (20 - request.overs_completed)))
+    result = engine.predict_innings_score(
+        over=resolved_over,
+        current_runs=request.current_runs,
+        current_wickets=request.current_wickets,
+        runs_last_12=resolved_runs_last_12,
+        venue=request.venue,
+        innings=resolved_innings,
+        target=request.target,
+    )
+    result["timestamp"] = datetime.utcnow().isoformat() + "Z"
+    return result
 
-    prediction = {
-        "predicted_score": predicted_score,
-        "confidence_interval": {
-            "lower": max(request.current_runs, predicted_score - 20),
-            "upper": predicted_score + 20
-        },
-        "predicted_wickets": request.current_wickets + 2,
-        "current_run_rate": round(avg_rate, 2),
-        "projected_run_rate": round(predicted_score / 20, 2),
-        "remaining_overs": max(0, 20 - request.overs_completed),
-        "factors": [
-            f"Current run rate: {round(avg_rate, 2)} RPO",
-            f"Wickets lost: {request.current_wickets}",
-            f"Remaining overs: {max(0, 20 - request.overs_completed)}"
-        ],
-        "model_used": "ModelManager.score_predictor",
-        "timestamp": datetime.utcnow().isoformat() + "Z",
-        "raw_model_output": result
-    }
-
-    return prediction
 
 @router.post("/player-stats", response_model=Dict[str, Any])
-async def predict_player_stats(request: PlayerStatsPredictionRequest):
-    """Predict player performance statistics using ML models"""
-    logger.info(f"Predicting stats for player: {request.player_name}")
+async def predict_player_stats(request: PlayerStatsPredictionRequest) -> Dict[str, Any]:
+    """Return data-grounded player performance baseline from the IPL knowledge base."""
+    engine = get_ai_engine()
+    matches = engine.get_players(search=request.player_name)
+    player = matches[0] if matches else None
 
-    player_data = {
-        "player_name": request.player_name,
-        "role": request.role,
-        "recent_form": request.recent_form,
-        "opponent_team": request.opponent_team,
-        "venue": request.venue
-    }
-    
-    # Feature names expected by the model
-    feature_names = ["recent_form", "venue_avg", "opponent_avg"]
-    
-    result = model_manager.predict_player_performance(player_data, feature_names)
+    if player:
+        form_factor = max(0.5, min(1.5, request.recent_form / 75.0))
+        base_runs = player.get("avg_runs_per_match", 0.0)
+        if base_runs > 60:
+            base_runs = base_runs / 2.0
+        predicted_runs = int(round(base_runs * form_factor))
+        predicted_sr = round(player.get("strike_rate", 125.0) * (0.95 + 0.1 * (request.recent_form / 100.0)), 1)
+        wickets_per_match = (
+            player.get("wickets", 0) / max(1, player.get("matches", 1))
+        )
+        if wickets_per_match > 2.0:
+            wickets_per_match = wickets_per_match / 2.0
+        predicted_wickets = int(round(wickets_per_match * form_factor))
+        predicted_economy = float(player.get("economy", 8.0) or 8.0)
+    else:
+        predicted_runs = int(round(request.recent_form * 0.4))
+        predicted_sr = 128.0
+        predicted_wickets = 1 if "bowler" in request.role.lower() else 0
+        predicted_economy = 8.2
 
-    prediction = {
-        "player_name": request.player_name,
-        "role": request.role,
-        "predicted_runs": result.get("predicted_runs", 30),
-        "predicted_wickets": result.get("predicted_wickets", 1),
-        "predicted_strike_rate": result.get("predicted_strike_rate", 120.0),
-        "predicted_economy": result.get("predicted_economy", 8.0),
-        "predicted_average": result.get("predicted_average", 25.0),
-        "confidence_score": 75.0,
+    return {
+        "player_name": player["name"] if player else request.player_name,
+        "role": player["role"] if player else request.role,
+        "predicted_runs": predicted_runs,
+        "predicted_wickets": predicted_wickets,
+        "predicted_strike_rate": predicted_sr,
+        "predicted_economy": predicted_economy,
+        "historical_stats": player,
         "factors": [
-            f"Recent form: {request.recent_form}%",
-            f"Player role: {request.role}",
+            f"Recent form input: {request.recent_form}%",
+            f"Opponent: {request.opponent_team}",
             f"Venue: {request.venue}",
-            f"Opponent: {request.opponent_team}"
+            "Grounded in IPL Knowledge Base career records" if player else "Baseline role estimate",
         ],
-        "model_used": "ModelManager.player_stats",
+        "model_used": "ipl_knowledge_base_profile",
         "timestamp": datetime.utcnow().isoformat() + "Z",
-        "raw_model_output": result
     }
-
-    return prediction

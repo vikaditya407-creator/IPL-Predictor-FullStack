@@ -37,15 +37,21 @@ class Settings(BaseSettings):
     # CORS Configuration
     allowed_origins: List[str] = [
         "http://localhost:3000",
+        "http://127.0.0.1:3000",
         "http://localhost:3001",
         "http://localhost:8000",
         "http://localhost:8081",
     ]
+    frontend_url: str = ""
+
+    # GenAI Configuration
+    gemini_api_key: str = ""
 
     # Model Configuration
     model_path: str = "./models"
-    win_probability_model: str = "match_winner_xgboost.pkl"
-    score_prediction_model: str = "score_lstm.h5"
+    win_probability_model: str = "match_winner_xgb.joblib"
+    score_prediction_model: str = "score_projector_gbr.joblib"
+    live_chase_model: str = "live_chase_xgb.joblib"
     player_stats_model: str = "player_stats_rf.pkl"
     viewership_model: str = "viewership_regression.pkl"
 
@@ -59,6 +65,8 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
+        extra = "ignore"
+        protected_namespaces = ("settings_",)
 
 
 @lru_cache()

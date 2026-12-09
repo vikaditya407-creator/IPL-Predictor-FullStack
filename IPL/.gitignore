@@ -14,9 +14,10 @@ venv/
 # Machine Learning heavy artifacts
 backend/data/
 backend/mlflow_artifacts/
-backend/models/
+backend/models/*
+!backend/models/*.joblib
+!backend/models/*.json
 **/data/
-**/models/
 *.csv
 *.xlsx
 

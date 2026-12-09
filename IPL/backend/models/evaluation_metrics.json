@@ -1,0 +1,60 @@
+{
+  "winner_features": [
+    "t1_overall_win_rate",
+    "t2_overall_win_rate",
+    "t1_recent_form",
+    "t2_recent_form",
+    "t1_venue_win_rate",
+    "t2_venue_win_rate",
+    "h2h_t1_win_rate",
+    "venue_bat_first_win_rate",
+    "venue_avg_1st_score",
+    "toss_t1",
+    "toss_bat",
+    "t1_bats_first"
+  ],
+  "score_features": [
+    "over",
+    "cum_runs",
+    "cum_wickets",
+    "wickets_in_hand",
+    "crr",
+    "runs_last_12",
+    "balls_remaining",
+    "venue_avg_score"
+  ],
+  "chase_features": [
+    "over",
+    "cum_runs",
+    "target",
+    "runs_needed",
+    "balls_remaining",
+    "wickets_in_hand",
+    "crr",
+    "rrr",
+    "run_rate_diff",
+    "runs_last_12",
+    "venue_avg_score"
+  ],
+  "match_winner_metrics": {
+    "test_accuracy": 51.23,
+    "roc_auc": 0.5244,
+    "brier_score": 0.2525,
+    "train_samples": 974,
+    "test_samples": 244
+  },
+  "score_projector_metrics": {
+    "mae_runs": 36.73,
+    "rmse_runs": 50.08,
+    "r2_score": 0.5268,
+    "train_snapshots": 16767,
+    "test_snapshots": 4181
+  },
+  "live_chase_metrics": {
+    "test_accuracy": 79.13,
+    "roc_auc": 0.8767,
+    "brier_score": 0.147,
+    "train_snapshots": 15749,
+    "test_snapshots": 3924
+  }
+}

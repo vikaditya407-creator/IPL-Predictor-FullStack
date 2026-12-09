@@ -1,12 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+import { FiAward, FiSearch, FiUsers } from 'react-icons/fi';
+import { fetchPlayers } from '../services/api';
 
-function PageTitle() {
+const ROLE_FILTERS = ['All', 'Batter', 'Bowler', 'All-Rounder'];
+
+function PlayerChartTooltip({ active, payload, label }) {
+  if (!active || !payload || !payload.length) return null;
+  const p = payload[0].payload;
   return (
-    <div className="mb-8">
-      <h1 className="text-4xl font-extrabold text-white tracking-normal">
-        Player Analytics
-      </h1>
-      <div className="mt-2 h-1 w-24 rounded-full bg-orange-500" />
+    <div className="bg-slate-950/95 border border-slate-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+      <p className="font-bold text-white mb-1">{label}</p>
+      <p className="text-slate-400 mb-1">
+        {p.role} · {p.matches} matches
+      </p>
+      <p className="text-orange-400 font-semibold">Strike Rate: {p.strike_rate}</p>
+      <p className="text-sky-400 font-semibold">Economy: {p.economy}</p>
     </div>
   );
 }
@@ -14,187 +32,310 @@ function PageTitle() {
 function Players() {
   const [players, setPlayers] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
-  const [playerStats, setPlayerStats] = useState(null);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    fetchPlayers();
-  }, []);
-
-  const fetchPlayers = async () => {
-    try {
-      const response = await fetch('http://localhost:8000/api/players/');
-      if (!response.ok) {
-        throw new Error('Failed to fetch players');
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        setLoading(true);
+        setError(null);
+        const data = await fetchPlayers(search, roleFilter);
+        if (!active) return;
+        setPlayers(data);
+        if (data.length > 0) {
+          setSelectedPlayer((prev) =>
+            prev && data.some((p) => p.id === prev.id)
+              ? data.find((p) => p.id === prev.id)
+              : data[0]
+          );
+        } else {
+          setSelectedPlayer(null);
+        }
+      } catch (err) {
+        if (!active) return;
+        setError(err.response?.data?.detail || 'Failed to fetch players from backend.');
+      } finally {
+        if (active) setLoading(false);
       }
-      const data = await response.json();
-      setPlayers(data);
-      setLoading(false);
-    } catch (err) {
-      setError(err.message);
-      setLoading(false);
+    }, 200);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, roleFilter]);
+
+  const chartPlayers = React.useMemo(() => {
+    const topSlice = players.slice(0, 8);
+    if (selectedPlayer && !topSlice.some((p) => p.id === selectedPlayer.id)) {
+      return [selectedPlayer, ...topSlice.slice(0, 7)];
     }
-  };
-
-  const fetchPlayerStats = async (playerId) => {
-    try {
-      const response = await fetch(`http://localhost:8000/api/players/${playerId}/stats`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch player stats');
-      }
-      const data = await response.json();
-      setPlayerStats(data);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const handlePlayerSelect = (player) => {
-    setSelectedPlayer(player);
-    fetchPlayerStats(player.id);
-  };
-
-  if (loading) {
-    return (
-      <div className="container">
-        <PageTitle />
-        <div className="card">
-          <p className="text-black">Loading players...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="container">
-        <PageTitle />
-        <div className="card">
-          <p className="text-red-600">Error: {error}</p>
-        </div>
-      </div>
-    );
-  }
+    return topSlice;
+  }, [players, selectedPlayer]);
 
   return (
-    <div className="container">
-      <PageTitle />
+    <div className="container space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-gradient tracking-tight">
+            Player Intelligence Hub
+          </h1>
+          <p className="text-slate-400 text-sm sm:text-base mt-1">
+            Real career IPL batting and bowling metrics indexed from historical ball-by-ball telemetry.
+          </p>
+        </div>
+        <div className="text-xs px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300 self-start md:self-auto">
+          Showing <strong className="text-white">{players.length}</strong> players
+        </div>
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Players List */}
-        <div className="card">
-          <h2 className="text-xl font-semibold mb-4 text-black">Select a Player</h2>
-          <div className="space-y-2 max-h-96 overflow-y-auto">
-            {players.map((player) => (
-              <div
-                key={player.id}
-                onClick={() => handlePlayerSelect(player)}
-                className={`p-3 border rounded-lg cursor-pointer transition-colors ${
-                  selectedPlayer?.id === player.id
-                    ? 'bg-blue-100 border-blue-500'
-                    : 'bg-white border-gray-300 hover:bg-gray-50'
-                }`}
-              >
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="font-medium text-black">{player.name}</h3>
-                    <p className="text-sm text-gray-600">{player.team} • {player.role}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm text-black">Age: {player.age}</p>
-                    <p className="text-sm text-gray-600">{player.country}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+      {/* Search & Role Filters */}
+      <div className="card flex flex-col md:flex-row md:items-center justify-between gap-4 py-4">
+        <div className="relative flex-1 max-w-md">
+          <FiSearch className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search player name (e.g. Kohli, Bumrah, Rashid)..."
+            className="input-dark pl-10 text-sm"
+          />
         </div>
 
-        {/* Player Stats */}
-        <div className="card">
-          {selectedPlayer ? (
-            <>
-              <h2 className="text-xl font-semibold mb-4 text-black">
-                {selectedPlayer.name} - Statistics
-              </h2>
+        <div className="flex flex-wrap gap-2">
+          {ROLE_FILTERS.map((role) => {
+            const active = roleFilter === role;
+            return (
+              <button
+                key={role}
+                type="button"
+                onClick={() => setRoleFilter(role)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                  active
+                    ? 'bg-orange-500 text-slate-950 border-orange-500 shadow'
+                    : 'bg-slate-950/70 text-slate-300 border-slate-700 hover:border-slate-500'
+                }`}
+              >
+                {role}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-              {/* Current Season Stats */}
-              <div className="mb-6">
-                <h3 className="text-lg font-medium mb-3 text-black">Season {selectedPlayer.stats.season} Performance</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-gray-50 p-3 rounded">
-                    <p className="text-sm text-gray-600">Matches Played</p>
-                    <p className="text-lg font-semibold text-black">{selectedPlayer.stats.matches_played}</p>
-                  </div>
-                  <div className="bg-gray-50 p-3 rounded">
-                    <p className="text-sm text-gray-600">Runs Scored</p>
-                    <p className="text-lg font-semibold text-black">{selectedPlayer.stats.runs_scored}</p>
-                  </div>
-                  <div className="bg-gray-50 p-3 rounded">
-                    <p className="text-sm text-gray-600">Strike Rate</p>
-                    <p className="text-lg font-semibold text-black">{selectedPlayer.stats.strike_rate}</p>
-                  </div>
-                  <div className="bg-gray-50 p-3 rounded">
-                    <p className="text-sm text-gray-600">Average</p>
-                    <p className="text-lg font-semibold text-black">{selectedPlayer.stats.average}</p>
-                  </div>
-                  {selectedPlayer.stats.wickets > 0 && (
-                    <>
-                      <div className="bg-gray-50 p-3 rounded">
-                        <p className="text-sm text-gray-600">Wickets</p>
-                        <p className="text-lg font-semibold text-black">{selectedPlayer.stats.wickets}</p>
+      {error && (
+        <div className="bg-rose-500/15 border border-rose-500/40 text-rose-200 px-4 py-3 rounded-xl text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Comparative Recharts BarChart */}
+      {chartPlayers.length > 0 && (
+        <div className="card">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-lg font-bold text-white">
+                Strike Rate vs Economy Comparison
+              </h2>
+              <p className="text-xs text-slate-400">
+                Top {chartPlayers.length} filtered/selected players across batting explosiveness and bowling control.
+              </p>
+            </div>
+          </div>
+
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={chartPlayers}
+                margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: '#cbd5e1', fontSize: 11 }}
+                  stroke="#334155"
+                  interval={0}
+                  angle={-15}
+                  textAnchor="end"
+                  height={50}
+                />
+                <YAxis
+                  yAxisId="left"
+                  tick={{ fill: '#fb923c', fontSize: 11 }}
+                  stroke="#334155"
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  tick={{ fill: '#38bdf8', fontSize: 11 }}
+                  stroke="#334155"
+                />
+                <Tooltip content={<PlayerChartTooltip />} cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }} />
+                <Legend wrapperStyle={{ fontSize: '12px', color: '#cbd5e1' }} />
+                <Bar
+                  yAxisId="left"
+                  dataKey="strike_rate"
+                  name="Strike Rate"
+                  fill="#f97316"
+                  radius={[4, 4, 0, 0]}
+                  barSize={20}
+                />
+                <Bar
+                  yAxisId="right"
+                  dataKey="economy"
+                  name="Economy Rate"
+                  fill="#38bdf8"
+                  radius={[4, 4, 0, 0]}
+                  barSize={20}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Split Master-Detail Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Player Directory */}
+        <div className="lg:col-span-5 card">
+          <h2 className="text-lg font-bold text-white mb-4 flex items-center space-x-2">
+            <FiUsers className="w-5 h-5 text-orange-400" />
+            <span>Player Directory</span>
+          </h2>
+
+          {loading ? (
+            <div className="py-10 text-center text-sm text-slate-400">Loading players...</div>
+          ) : players.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              No players matched your filter.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[28rem] overflow-y-auto pr-1">
+              {players.map((player) => {
+                const isSelected = selectedPlayer?.id === player.id;
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => setSelectedPlayer(player)}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-all ${
+                      isSelected
+                        ? 'bg-orange-500/15 border-orange-500/60 shadow-md'
+                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-white text-sm">{player.name}</div>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {player.role} · {player.matches} matches
+                        </div>
                       </div>
-                      <div className="bg-gray-50 p-3 rounded">
-                        <p className="text-sm text-gray-600">Economy Rate</p>
-                        <p className="text-lg font-semibold text-black">{selectedPlayer.stats.economy_rate}</p>
+                      <div className="text-right text-xs">
+                        {player.runs > 0 && (
+                          <div className="font-semibold text-orange-400">
+                            {player.runs.toLocaleString()} runs
+                          </div>
+                        )}
+                        {player.wickets > 0 && (
+                          <div className="font-semibold text-sky-400">
+                            {player.wickets} wkts
+                          </div>
+                        )}
                       </div>
-                    </>
-                  )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Selected Player Profile */}
+        <div className="lg:col-span-7 card">
+          {selectedPlayer ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                    {selectedPlayer.role}
+                  </span>
+                  <h2 className="text-2xl font-extrabold text-white mt-2">
+                    {selectedPlayer.name}
+                  </h2>
+                </div>
+                <div className="flex items-center space-x-2 text-xs text-slate-300 bg-slate-950/80 border border-slate-800 px-3 py-2 rounded-lg">
+                  <FiAward className="w-4 h-4 text-amber-400" />
+                  <span>{selectedPlayer.matches} IPL Matches</span>
                 </div>
               </div>
 
-              {/* Predicted Performance */}
-              {playerStats && (
-                <div className="border-t pt-4">
-                  <h3 className="text-lg font-medium mb-3 text-black">Predicted Performance</h3>
-                  <div className="bg-blue-50 p-4 rounded-lg">
-                    <div className="grid grid-cols-2 gap-4 mb-3">
-                      <div>
-                        <p className="text-sm text-gray-600">Predicted Runs</p>
-                        <p className="text-xl font-bold text-blue-600">{playerStats.predicted_runs}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-600">Predicted Wickets</p>
-                        <p className="text-xl font-bold text-blue-600">{playerStats.predicted_wickets}</p>
-                      </div>
-                    </div>
-                    <div className="mb-3">
-                      <p className="text-sm text-gray-600">Confidence Score</p>
-                      <div className="flex items-center">
-                        <div className="flex-1 bg-gray-200 rounded-full h-2 mr-2">
-                          <div
-                            className="bg-blue-600 h-2 rounded-full"
-                            style={{ width: `${playerStats.confidence_score * 100}%` }}
-                          ></div>
-                        </div>
-                        <span className="text-sm font-medium text-black">
-                          {Math.round(playerStats.confidence_score * 100)}%
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-sm text-gray-600 italic">{playerStats.match_context}</p>
-                  </div>
-                </div>
-              )}
-            </>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                <StatTile label="Matches" value={selectedPlayer.matches.toLocaleString()} />
+                <StatTile
+                  label="Career Runs"
+                  value={selectedPlayer.runs.toLocaleString()}
+                  accent="text-orange-400"
+                />
+                <StatTile
+                  label="Strike Rate"
+                  value={selectedPlayer.strike_rate}
+                  accent="text-emerald-400"
+                />
+                <StatTile
+                  label="Avg / Match"
+                  value={selectedPlayer.avg_runs_per_match}
+                />
+                <StatTile
+                  label="Wickets"
+                  value={selectedPlayer.wickets.toLocaleString()}
+                  accent="text-sky-400"
+                />
+                <StatTile
+                  label="Economy"
+                  value={selectedPlayer.economy}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                <SmallBadge label="Balls Faced" value={selectedPlayer.balls.toLocaleString()} />
+                <SmallBadge label="Fours" value={selectedPlayer.fours.toLocaleString()} />
+                <SmallBadge label="Sixes" value={selectedPlayer.sixes.toLocaleString()} />
+                <SmallBadge
+                  label="Balls Bowled"
+                  value={selectedPlayer.balls_bowled.toLocaleString()}
+                />
+              </div>
+            </div>
           ) : (
-            <div className="text-center py-8">
-              <p className="text-gray-500">Select a player to view their analytics</p>
+            <div className="py-16 text-center text-slate-400 text-sm">
+              Select a player from the directory to view detailed analytics.
             </div>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function StatTile({ label, value, accent = 'text-white' }) {
+  return (
+    <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4">
+      <div className="text-xs text-slate-400">{label}</div>
+      <div className={`text-2xl font-extrabold mt-1 ${accent}`}>{value}</div>
+    </div>
+  );
+}
+
+function SmallBadge({ label, value }) {
+  return (
+    <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2 text-center">
+      <div className="text-[11px] text-slate-400">{label}</div>
+      <div className="text-sm font-bold text-slate-200 mt-0.5">{value}</div>
     </div>
   );
 }

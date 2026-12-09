@@ -208,7 +208,7 @@ class ModelEvaluator:
                 getattr(self.manager, name, None)
                 for name in ["match_winner", "score_predictor", "player_stats"]
             ] if m]),
-            "timestamp": str(Path self.manager.model_path),
+            "timestamp": str(Path(self.manager.model_path)),
         }
 
         logger.info("Evaluation report generated")

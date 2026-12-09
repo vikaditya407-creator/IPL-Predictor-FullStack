@@ -33,6 +33,8 @@ mlflow.db
 mlflow_artifacts/
 **/mlflow_artifacts/
 backend/data/*.csv
+!IPL/backend/models/*.joblib
+!IPL/backend/models/*.json
 
 # System files
 .DS_Store
