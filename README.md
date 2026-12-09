@@ -17,6 +17,17 @@
 
 ---
 
+## 🌐 Live Cloud Deployment
+
+| Service | Platform | Live Link |
+| :--- | :--- | :--- |
+| **Live Interactive Dashboard** | Vercel | [https://ipl-predictor-full-stack-liyr.vercel.app/](https://ipl-predictor-full-stack-liyr.vercel.app/) |
+| **Live FastAPI Backend & Swagger Docs** | Render | [https://ipl-predictor-fullstack.onrender.com/docs](https://ipl-predictor-fullstack.onrender.com/docs) |
+
+> **Note:** The Render free-tier backend spins down when idle and may take ~30 seconds to wake up on the very first cold-start request.
+
+---
+
 ## 🎯 Value Proposition
 
 Most sports prediction demos stop at static notebooks or black-box probabilities. **IPL AI Analytics** bridges offline chronological ML training with a live, self-updating production web application:
